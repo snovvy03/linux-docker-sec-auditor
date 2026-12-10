@@ -1,0 +1,29 @@
+services:
+  secure-web:
+    image: nginx:alpine
+    container_name: secure-web
+    ports:
+      - "8081:80"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+      - /etc/nginx/conf.d
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  vuln-privileged:
+    image: nginx:alpine
+    container_name: vuln-privileged
+    ports:
+      - "8082:80"
+    privileged: true
+
+  vuln-root:
+    image: nginx:alpine
+    container_name: vuln-root
+    ports:
+      - "8083:80"

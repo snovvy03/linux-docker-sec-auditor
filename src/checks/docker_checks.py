@@ -1,9 +1,5 @@
-import argparse
 import json
 import subprocess
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
 
 DANGEROUS_CAPS = {"SYS_ADMIN", "NET_ADMIN", "SYS_MODULE", "SYS_RAWIO", "ALL"}
 SENSITIVE_HOST_PATHS = {"/", "/etc", "/root", "/var/run/docker.sock", "/proc", "/sys"}
@@ -49,8 +45,7 @@ def make_finding(
     }
 
 
-def evaluate_container(name: str) -> list[dict]:
-    info = inspect_container(name)
+def evaluate_container_info(name: str, info: dict | None) -> list[dict]:
     if not info:
         return [
             make_finding(
@@ -202,84 +197,14 @@ def evaluate_container(name: str) -> list[dict]:
     return findings
 
 
+def evaluate_container(name: str) -> list[dict]:
+    info = inspect_container(name)
+    return evaluate_container_info(name, info)
+
+
 def summarize_findings(findings: list[dict]) -> dict[str, int]:
     stats = {"PASS": 0, "WARN": 0, "FAIL": 0, "SKIP": 0}
     for item in findings:
         status = item.get("status", "SKIP")
         stats[status] = stats.get(status, 0) + 1
     return stats
-
-
-def print_console_report(containers: list[str], findings: list[dict], only_fail: bool) -> None:
-    stats = summarize_findings(findings)
-    print(f"[INFO] Scanning {len(containers)} running container(s): {', '.join(containers)}")
-    print("-" * 65)
-
-    for item in findings:
-        if only_fail and item["status"] != "FAIL":
-            continue
-        print(f"[{item['status']}] {item['container']} ({item['check_id']}) - {item['message']}")
-        if item["status"] in ("FAIL", "WARN") and item["remediation"] != "None":
-            print(f"       -> Fix: {item['remediation']}")
-
-    print("-" * 65)
-    print(
-        f"[SUMMARY] Containers: {len(containers)} | "
-        f"PASS: {stats['PASS']} | WARN: {stats['WARN']} | FAIL: {stats['FAIL']} | SKIP: {stats['SKIP']}"
-    )
-
-
-def save_json_report(out_path: str, containers: list[str], findings: list[dict]) -> Path:
-    target_path = Path(out_path)
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "containers": containers,
-        "summary": summarize_findings(findings),
-        "findings": findings,
-    }
-    target_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    return target_path
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Docker container security configuration auditor CLI"
-    )
-    parser.add_argument(
-        "--only-fail",
-        action="store_true",
-        help="Show only FAIL findings in console output",
-    )
-    parser.add_argument(
-        "--out-file",
-        type=str,
-        default="",
-        help="Optional path to save audit report as JSON (e.g. reports/audit.json)",
-    )
-    return parser.parse_args()
-
-
-def main() -> int:
-    args = parse_args()
-    containers = get_running_containers()
-    if not containers:
-        print("[INFO] No running containers found.")
-        return 0
-
-    all_findings: list[dict] = []
-    for container in containers:
-        all_findings.extend(evaluate_container(container))
-
-    print_console_report(containers, all_findings, only_fail=args.only_fail)
-
-    if args.out_file:
-        saved_path = save_json_report(args.out_file, containers, all_findings)
-        print(f"[INFO] JSON report saved to: {saved_path}")
-
-    stats = summarize_findings(all_findings)
-    return 1 if stats["FAIL"] > 0 else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
